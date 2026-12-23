@@ -26,7 +26,7 @@ Actix Webベースでanyhowやtracing等が入っています。
 
 ### フロントエンド
 
-FarmのReactテンプレートを用いてプロジェクトを生成します。パッケージマネージャはpnpmを使用します。biomeがセットアップ済みです。
+FarmのReactテンプレートを用いてプロジェクトを生成します。パッケージマネージャはBunを使用します。`bun run check`で`bun fmt`・`bun lint`・`bun check`（型チェック）が動くようにセットアップ済みです（Bun 1.5以降が必要です）。
 
 ## スポンサー
 

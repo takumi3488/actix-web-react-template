@@ -25,7 +25,7 @@ impl NpmPackage {
     pub fn to_install_command_args(&self) -> Vec<&str> {
         let mut args = vec![self.name.as_str()];
         if self.dev {
-            args.push("-D");
+            args.push("-d");
         }
         args
     }
@@ -45,7 +45,7 @@ impl Node {
     pub async fn create_project(&self) -> Result<()> {
         // create farm project
         let bar = bar!("Creating farm project...", 1);
-        Command::new("pnpm")
+        Command::new("bun")
             .args([
                 "create",
                 "farm@latest",
@@ -68,8 +68,21 @@ impl Node {
         let tsconfig_path = Path::new(&tsconfig_path);
         let tsconfig_text = read_to_string(tsconfig_path)
             .await?
-            .replace(r#""include": ["src"],"#, r#""include": ["page", "tests"],"#);
+            .replace(r#""include": ["src"],"#, r#""include": ["page", "tests"],"#)
+            .replace(
+                r#""strict": true,"#,
+                "\"strict\": true,\n    \"types\": [\"node\"],",
+            );
         write(tsconfig_path, tsconfig_text).await?;
+
+        // point the scaffold's README at bun
+        let readme_path = project_path.join("README.md");
+        let readme_text = read_to_string(&readme_path)
+            .await?
+            .replace("pnpm install", "bun install")
+            .replace("pnpm ", "bun run ");
+        write(&readme_path, readme_text).await?;
+
         const FARM_CONFIG_TEXT: &str = include_str!("../template/farm.config.ts");
         write(project_path.join("farm.config.ts"), FARM_CONFIG_TEXT).await?;
 
@@ -94,7 +107,7 @@ impl Node {
 
         // install dependencies
         let bar = bar!("Installing dependencies...", 2);
-        Command::new("pnpm")
+        Command::new("bun")
             .arg("install")
             .current_dir(&self.project_name)
             .output()
@@ -103,8 +116,8 @@ impl Node {
 
         // upgrade dependencies
         let bar = bar!("Upgrading dependencies...", 3);
-        Command::new("pnpm")
-            .args(["upgrade", "--latest"])
+        Command::new("bun")
+            .args(["update", "--latest"])
             .current_dir(&self.project_name)
             .output()
             .await?;
@@ -113,14 +126,13 @@ impl Node {
         // add dependencies
         let bar = bar!("Adding dependencies...", 4);
         let dependencies = vec![
-            NpmPackage::new("@biomejs/biome", true),
             NpmPackage::new("@playwright/test", true),
             NpmPackage::new("@types/node", true),
         ];
         for dependency in dependencies {
-            let mut args = vec!["install"];
+            let mut args = vec!["add"];
             args.extend(dependency.to_install_command_args());
-            Command::new("pnpm")
+            Command::new("bun")
                 .args(&args)
                 .current_dir(&self.project_name)
                 .output()
@@ -128,34 +140,28 @@ impl Node {
         }
         bar.finish();
 
-        // biome init
-        let bar = bar!("Initializing biome...", 5);
-        let response = Command::new("pnpm")
-            .args(["biome", "init"])
-            .current_dir(&self.project_name)
-            .output()
-            .await?;
-        if !response.status.success() {
-            anyhow::bail!("Failed to initialize biome");
-        }
+        // set formatter and linter config
+        const BUNFIG_TEXT: &str = include_str!("../template/bunfig.toml");
+        let bar = bar!("Configuring bun fmt and bun lint...", 5);
+        write(project_path.join("bunfig.toml"), BUNFIG_TEXT).await?;
         bar.finish();
 
-        // add biome and playwright scripts
+        // add check and playwright scripts
         let package_json_path = project_path.join("package.json");
         let package_json_path = Path::new(&package_json_path);
         let package_json_text = read_to_string(package_json_path).await?;
         let package_json_text = package_json_text.replace(
             r#""scripts": {"#,
             r#""scripts": {
-    "check": "biome check ./page",
-    "check:write": "biome check --write --unsafe ./page",
+    "check": "bun fmt --no-script --check ./page && bun lint --no-script ./page && bun check --no-script",
+    "check:write": "bun fmt --no-script ./page && bun lint --no-script --fix ./page",
     "e2e": "playwright test","#,
         );
         write(package_json_path, package_json_text).await?;
 
-        // run biome check:write
+        // run check:write
         let bar = bar!("Linting project...", 6);
-        let response = Command::new("pnpm")
+        let response = Command::new("bun")
             .args(["run", "check:write"])
             .current_dir(&self.project_name)
             .output()
@@ -170,7 +176,7 @@ impl Node {
 
         // install playwight
         let bar = bar!("Installing playwright...", 7);
-        Command::new("pnpm")
+        Command::new("bun")
             .arg("run")
             .arg("playwright:install")
             .arg("--with-deps")
@@ -181,7 +187,7 @@ impl Node {
 
         // check if the project is created successfully
         let bar = bar!("Checking project...", 8);
-        let response = Command::new("pnpm")
+        let response = Command::new("bun")
             .args(["run", "check"])
             .current_dir(&self.project_name)
             .output()
